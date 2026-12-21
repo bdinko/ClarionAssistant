@@ -117,6 +117,7 @@ namespace ClarionAssistant
 
             // === Header (WebView2) ===
             _header = new HeaderWebView();
+            _header.Collapsed = string.Equals(_settings.Get(HeaderCollapsedKey), "true", StringComparison.OrdinalIgnoreCase);
             _header.ActionReceived += OnHeaderAction;
             _header.HeaderReady += OnHeaderReady;
             // Fixed height (82938fc7): no splitter, and a saved "Header.Height" from older builds is ignored.
@@ -191,6 +192,7 @@ namespace ClarionAssistant
             RefreshHomeSessions();
             StartMcpServer();
             _header.SetTheme(_isDarkTheme);
+            _header.SendCollapsed();
             _header.SetRedFile(_redFileDisplay, _redFileCss, RedFileOpenable); // re-push in case LoadRedFile ran before header was ready
             // Solutions now auto-detected from IDE, no longer shown on home page
         }
@@ -489,6 +491,7 @@ namespace ClarionAssistant
                 case "updateIndex": RunIndex(true); break;
                 case "themeChanged": OnThemeChanged(e.Data); break;
                 case "headerTab": OnHeaderTab(e.Data); break;
+                case "headerCollapsed": OnHeaderCollapsed(); break;
                 case "copySolutionPath": OnCopySolutionPath(); break;
                 case "openRedFile": OnOpenRedFile(); break;
                 case "cheatSheet": OnCheatSheet(); break;
@@ -1938,7 +1941,19 @@ namespace ClarionAssistant
             if (show) EnsureSchemaView();
             if (!SchemaViewAlive) return;
             if (show) _schemaView.SetMode(tab);
-            _schemaView.Visible = show;
+            _schemaView.Visible = show && !_header.Collapsed;
+        }
+
+        private const string HeaderCollapsedKey = "Header.Collapsed";
+
+        /// <summary>
+        /// The title row's chevron (GH #339). The header has already resized itself; hide or restore the panel under
+        /// it (its tab stays active) and save the state for the next session.
+        /// </summary>
+        private void OnHeaderCollapsed()
+        {
+            OnHeaderTab(_header.ActiveTab);
+            _settings.Set(HeaderCollapsedKey, _header.Collapsed ? "true" : "false");
         }
 
         /// <summary>
@@ -3372,7 +3387,10 @@ namespace ClarionAssistant
             }
             else
             {
-                MessageBox.Show("Documentation file not found:\n" + docsPath,
+                // The installer ships the guide with every Clarion add-in since 6.5.0; a file missing here
+                // means an older install, or a copy made by hand.
+                MessageBox.Show("The Clarion Assistant user guide is not installed in this Clarion:\n" + docsPath +
+                    "\n\nRun the Clarion Assistant installer again to add it.",
                     "Documentation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -4404,6 +4422,14 @@ namespace ClarionAssistant
             string nameFlag = keepTitle ? "" : $" -n '{safeAgentName}'";
             System.Diagnostics.Debug.WriteLine("[LaunchClaude] MultiTerminal identity: name=" + agentName);
 
+            // Remote Control (ticket b17d528b): when the setting is on, the session is also reachable from
+            // claude.ai/code and the Claude app, titled by the -n just before it. A bare flag, placed here
+            // because what follows is always a CA "-" flag, so it can never swallow a word as the name.
+            string remoteControlFlag = Services.ClaudeRemoteControl.Flag(
+                Services.ClaudeRemoteControl.IsOn(_settings.Get(Services.ClaudeRemoteControl.SettingKey)), claudeCmdRaw);
+            if (remoteControlFlag.Length > 0)
+                System.Diagnostics.Debug.WriteLine("[LaunchClaude] Remote Control on for this session (setting)");
+
             // Auto-update Claude Code before launching if enabled in settings
             string updatePrefix = "";
             if ((_settings.Get("Claude.AutoUpdate") ?? "").Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -4416,7 +4442,7 @@ namespace ClarionAssistant
                 updatePrefix = $"Write-Host 'Checking for Claude Code updates...' -ForegroundColor Cyan; {updateCmd} update; ";
             }
 
-            string claudeInvocation = $"{claudeBase}{nameFlag}{sessionFlag}{mcpArg}{pluginArg}{claudeModelFlag} --strict-mcp-config --allowedTools '{allowedTools}'{extraFlags}";
+            string claudeInvocation = $"{claudeBase}{nameFlag}{remoteControlFlag}{sessionFlag}{mcpArg}{pluginArg}{claudeModelFlag} --strict-mcp-config --allowedTools '{allowedTools}'{extraFlags}";
 
             if (initialPromptFile != null)
             {

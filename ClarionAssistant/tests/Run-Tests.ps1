@@ -1,4 +1,4 @@
-# Run-Tests.ps1 — single entry point for ClarionAssistant's standalone test harnesses.
+﻿# Run-Tests.ps1 — single entry point for ClarionAssistant's standalone test harnesses.
 #
 #   .\tests\Run-Tests.ps1                 # everything runnable on this machine
 #   .\tests\Run-Tests.ps1 -Probe          # also run the read-only live VS Code probe (diagnostic)
@@ -160,6 +160,11 @@ if (-not $NodeOnly -and -not $InstallerOnly) {
             # project dir so it can check the launch resolves the name before composing the prompt.
             @{ Name = "CaAgentIdentity.Test"
                Sources = @("tests\CaAgentIdentity.Test.cs", "Services\CaAgentIdentity.cs")
+               Refs = @("System.dll")
+               Args = @($RepoDir) }
+            # b17d528b: "Remote Control for every Claude tab" - the flag, the setting, and where the launch puts it.
+            @{ Name = "ClaudeRemoteControl.Test"
+               Sources = @("tests\ClaudeRemoteControl.Test.cs", "Services\ClaudeRemoteControl.cs", "Services\PwshCommandQuoter.cs")
                Refs = @("System.dll")
                Args = @($RepoDir) }
             # f9843525: the Home tab's resume list. Fixture transcripts in %TEMP%; gets the project dir for
@@ -330,10 +335,27 @@ if (-not $NodeOnly -and -not $InstallerOnly) {
                RepoRefs = @("lib\sqlite-fts5\System.Data.SQLite.dll")
                Copy = @("lib\sqlite-fts5\System.Data.SQLite.dll", "lib\sqlite-fts5\SQLite.Interop.dll")
                Platform = "x86" }
+            # query_knowledge: a query FTS5 rejects ("6.4.0", "Main.clw", "PRE:Field", "-tab") is searched again as plain
+            # words instead of failing; every query that worked keeps its results. Real knowledge database in a temp
+            # folder, FTS5 loaded.
+            @{ Name = "KnowledgeService.FtsQuery.Test"
+               Sources = @("tests\KnowledgeService.FtsQuery.Test.cs", "Services\KnowledgeService.cs")
+               Refs = @("System.dll", "System.Core.dll", "System.Data.dll")
+               RepoRefs = @("lib\sqlite-fts5\System.Data.SQLite.dll")
+               Copy = @("lib\sqlite-fts5\System.Data.SQLite.dll", "lib\sqlite-fts5\SQLite.Interop.dll")
+               Platform = "x86" }
             # PR #198: the UI-thread tool timeout (setting + per-tool budget) through the REAL McpDispatcher,
             # registry stubbed. Gets the project dir to check the real registry still declares the budgets.
             @{ Name = "McpDispatcher.UiTimeout.Test"
                Sources = @("tests\McpDispatcher.UiTimeout.Test.cs", "tests\McpDispatcher.UiTimeout.Stubs.cs",
+                           "Services\McpDispatcher.cs", "Services\McpUiTimeoutPolicy.cs", "Services\McpCallContext.cs",
+                           "Services\McpJsonRpc.cs", "Services\IUiDispatcher.cs")
+               Refs = @("System.dll", "System.Core.dll", "System.Web.Extensions.dll")
+               Args = @($RepoDir) }
+            # A misnamed argument (read_file with file_path instead of path) is refused with the right names, through
+            # the REAL McpDispatcher, instead of running the handler with the required argument empty.
+            @{ Name = "McpDispatcher.MisnamedArgument.Test"
+               Sources = @("tests\McpDispatcher.MisnamedArgument.Test.cs", "tests\McpDispatcher.UiTimeout.Stubs.cs",
                            "Services\McpDispatcher.cs", "Services\McpUiTimeoutPolicy.cs", "Services\McpCallContext.cs",
                            "Services\McpJsonRpc.cs", "Services\IUiDispatcher.cs")
                Refs = @("System.dll", "System.Core.dll", "System.Web.Extensions.dll")
@@ -490,7 +512,7 @@ if (-not $NodeOnly -and -not $InstallerOnly) {
             # DerivedFrom/BaseType/ExternalName/Binary/Password/ReadOnly and table Path; get_table shows them; a pre-#267
             # database answers read-only and gains the columns on EnsureDatabase; the SQLite merge path still ingests.
             @{ Name = "SchemaGraphService.Ingest.Test"
-               Sources = @("tests\SchemaGraphService.Ingest.Test.cs", "Services\SchemaGraphService.cs", "Services\NpgsqlLoader.cs",
+               Sources = @("tests\SchemaGraphService.Ingest.Test.cs", "Services\SchemaGraphService.cs", "Services\CallerSqlGuard.cs", "Services\NpgsqlLoader.cs",
                            "Services\LspClient.cs", "Services\LspTextDiff.cs", "Services\JsonTextStream.cs", "Services\LspTrace.cs", "Services\EncodingHelper.cs")
                Refs = @("System.dll", "System.Core.dll", "System.Data.dll", "System.Xml.dll", "System.Security.dll", "System.Web.Extensions.dll")
                RepoRefs = @("lib\sqlite-fts5\System.Data.SQLite.dll")
